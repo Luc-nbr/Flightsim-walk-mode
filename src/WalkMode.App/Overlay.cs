@@ -1,42 +1,50 @@
-using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace WalkMode.App;
 
-/// <summary>Click-through window over the sim with the crosshair, the clickspots and short messages.</summary>
-internal sealed class Overlay : Form
+/// <summary>Click-through window over the sim: aiming point, clickspots, floor paths and short messages.</summary>
+internal sealed class Overlay : Window
 {
+    private static readonly Brush White = Brushes.White, Yellow = Theme.Freeze(Theme.SpotYellow);
+    private static readonly Brush Shade = Theme.Freeze(Color.FromArgb(0xD0, 0x0C, 0x11, 0x16));
+    private static readonly Pen Outline = Round(Shade, 4), PathLine = Round(White, 2), PathShade = Round(Shade, 5);
+
     private readonly Settings _settings;
     private readonly WalkSession _session;
-    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 16 };
-    private readonly Font _font = new("Segoe UI", 11), _bold = new("Segoe UI Semibold", 12);
+    private readonly Canvas _canvas = new();
+    private readonly DispatcherTimer _timer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
+    private nint _handle;
+    private InputHook.Rect _placed;
     private string _message = "";
     private long _messageUntil;
+    private bool _messageShown, _explained;
     private Snapshot? _drawn;
+    private readonly List<double> _content = new(), _drawnContent = new();
 
     public Overlay(Settings settings, WalkSession session)
     {
         (_settings, _session) = (settings, session);
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        StartPosition = FormStartPosition.Manual;
-        DoubleBuffered = true;
-        BackColor = TransparencyKey = Color.FromArgb(1, 2, 3);
+        Title = "WalkMode-overlay";
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ShowInTaskbar = ShowActivated = false;
+        Focusable = IsHitTestVisible = false;
+        Topmost = true;
+        Content = _canvas;
+        SourceInitialized += (_, _) =>
+        {
+            const int exStyle = -20, transparent = 0x20, toolWindow = 0x80, noActivate = 0x8000000;
+            _handle = new WindowInteropHelper(this).Handle;
+            SetWindowLongPtr(_handle, exStyle, GetWindowLongPtr(_handle, exStyle) | transparent | toolWindow | noActivate);
+        };
         _timer.Tick += (_, _) => Follow();
         _timer.Start();
-    }
-
-    protected override bool ShowWithoutActivation => true;
-
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            // Topmost is set here: the TopMost property would take the focus away from the sim.
-            const int topMost = 0x8, transparent = 0x20, toolWindow = 0x80, layered = 0x80000, noActivate = 0x8000000;
-            var p = base.CreateParams;
-            p.ExStyle |= topMost | transparent | toolWindow | layered | noActivate;
-            return p;
-        }
     }
 
     public void ShowMessage(string text)
@@ -46,104 +54,165 @@ internal sealed class Overlay : Form
         _drawn = null;
     }
 
-    private bool HasMessage => Environment.TickCount64 < _messageUntil;
-
     private void Follow()
     {
-        var snapshot = _session.Snapshot;
-        nint sim = _settings.ShowOverlay && (snapshot.State != WalkState.Idle || HasMessage)
-            ? InputHook.ActiveSimWindow() : 0;
-        if (sim == 0 || !InputHook.GetClientRect(sim, out var area))
+        var s = _session.Snapshot;
+        if (s.State == WalkState.Walking && !s.Edit && !_explained)
         {
-            if (Visible) Hide();
+            _explained = true;
+            ShowMessage($"{_settings.Keys[GameAction.ToggleWalk]} stopt met lopen");
+        }
+        bool message = Environment.TickCount64 < _messageUntil;
+        nint sim = _settings.ShowOverlay && (s.State != WalkState.Idle || message) ? InputHook.ActiveSimWindow() : 0;
+        if (sim == 0 || !InputHook.GetClientRect(sim, out var area) || area.Right == 0)
+        {
+            if (IsVisible) Hide();
             return;
         }
+        if (!IsVisible) Show();
         var corner = new InputHook.Point();
         InputHook.ClientToScreen(sim, ref corner);
-        var bounds = new Rectangle(corner.X, corner.Y, area.Right, area.Bottom);
-        if (Bounds != bounds) Bounds = bounds;
-        if (!Visible) Show();
-        if (!ReferenceEquals(snapshot, _drawn) || HasMessage) Invalidate();
-        _drawn = snapshot;
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        var s = _session.Snapshot;
-        // No soft edges: they would blend with the transparency colour.
-        g.SmoothingMode = SmoothingMode.None;
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
-
-        if (s.State == WalkState.Walking)
+        var place = new InputHook.Rect { Left = corner.X, Top = corner.Y, Right = area.Right, Bottom = area.Bottom };
+        if (!place.Equals(_placed))
         {
-            foreach (var path in s.Paths) DrawPath(g, s.Pose, path);
-            foreach (var spot in s.Spots)
-                if ((spot.Position - s.Pose.Eye).Length <= (s.Edit ? 20 : _settings.SpotReach * 2.5)) DrawSpot(g, s, spot);
-            using var dot = new SolidBrush(s.Aimed != null ? Color.FromArgb(255, 190, 60) : Color.White);
-            Circle(g, Brushes.Black, Width / 2f, Height / 2f, 4);
-            Circle(g, dot, Width / 2f, Height / 2f, 3);
+            // In pixels: the sim may be on a screen with another scale than the settings window.
+            const uint noActivate = 0x10, noZOrder = 0x4;
+            SetWindowPos(_handle, 0, place.Left, place.Top, place.Right, place.Bottom, noActivate | noZOrder);
+            _placed = place;
+            _drawn = null;
         }
-
-        if (s.Edit) Label(g, _font, Help(), Width / 2f, Height - 60, Color.White);
-        if (HasMessage) Label(g, _bold, _message, Width / 2f, Height * 0.82f, Color.White);
-    }
-
-    private string Help()
-    {
-        string K(GameAction a) => _settings.Keys[a];
-        return $"Bewerken   {K(GameAction.EditAddSpot)} clickspot   {K(GameAction.EditAddPoint)} vloerpunt   " +
-               $"{K(GameAction.EditNewPath)} nieuw pad   {K(GameAction.EditDelete)} verwijderen   " +
-               $"{K(GameAction.EditUp)}/{K(GameAction.EditDown)} hoogte   {K(GameAction.ToggleEdit)} klaar";
-    }
-
-    private void DrawSpot(Graphics g, Snapshot s, Spot spot)
-    {
-        if (Project(s.Pose, spot.Position) is not { } p) return;
-        bool aimed = ReferenceEquals(spot, s.Aimed);
-        using var brush = new SolidBrush(aimed ? Color.FromArgb(255, 190, 60) : Color.FromArgb(120, 200, 255));
-        Circle(g, Brushes.Black, p.X, p.Y, aimed ? 11 : 8);
-        Circle(g, brush, p.X, p.Y, aimed ? 9 : 6);
-        if (aimed) Label(g, _bold, $"{spot.Name}  [{_settings.Keys[GameAction.Interact]}]", p.X, p.Y + 28, Color.White);
-    }
-
-    private void DrawPath(Graphics g, Pose camera, IReadOnlyList<Vec3> path)
-    {
-        using var pen = new Pen(Color.FromArgb(90, 230, 130), 3);
-        PointF? previous = null;
-        foreach (var point in path)
+        if (_drawn != null && message == _messageShown && s == _drawn) return;
+        if (_drawn == null || MarksMoved(s)) _canvas.Marks.Draw(g => DrawMarks(g, s));
+        if (_drawn == null || message != _messageShown || s.Edit != _drawn.Edit)
         {
-            var p = Project(camera, point);
-            if (p is { } b)
+            _canvas.Help.Draw(g => { if (s.Edit) DrawHelp(g); });
+            _canvas.Message.Draw(g => { if (message) Label(g, _message, 17, ActualWidth / 2, ActualHeight * 0.80, White); });
+        }
+        (_drawn, _messageShown) = (s, message);
+    }
+
+    /// <summary>A redraw costs time that the sim can use better, and often only the crosshair is in view.</summary>
+    private bool MarksMoved(Snapshot s)
+    {
+        if (s.Edit || _drawn!.Edit || s.State != _drawn.State || s.Aimed != _drawn.Aimed) return true;
+        _content.Clear();
+        foreach (var (spot, p) in VisibleSpots(s)) _content.AddRange(new[] { spot.GetHashCode(), Math.Round(p.X), Math.Round(p.Y) });
+        if (_content.SequenceEqual(_drawnContent)) return false;
+        _drawnContent.Clear();
+        _drawnContent.AddRange(_content);
+        return true;
+    }
+
+    private IEnumerable<(Spot Spot, Point At)> VisibleSpots(Snapshot s)
+    {
+        if (s.State != WalkState.Walking) yield break;
+        foreach (var spot in s.Spots)
+            if ((spot == s.Aimed || (spot.Position - s.Pose.Eye).Length <= (s.Edit ? 20 : _settings.SpotReach * 2.5))
+                && Project(s.Pose, spot.Position) is { } p && p.X > -30 && p.Y > -60 && p.X < ActualWidth + 30 && p.Y < ActualHeight + 30)
+                yield return (spot, p);
+    }
+
+    private void DrawMarks(DrawingContext g, Snapshot s)
+    {
+        if (s.State != WalkState.Walking) return;
+        foreach (var path in s.Paths) DrawPath(g, s.Pose, path);
+        foreach (var (spot, p) in VisibleSpots(s))
+            if (spot != s.Aimed) g.DrawEllipse(Yellow, new Pen(Shade, 2), p, 6, 6);
+
+        var centre = new Point(ActualWidth / 2, ActualHeight / 2);
+        if (s.Aimed is { } aimed && Project(s.Pose, aimed.Position) is { } at)
+        {
+            g.DrawEllipse(null, new Pen(Shade, 7), at, 17, 17);
+            g.DrawEllipse(null, new Pen(Yellow, 3), at, 17, 17);
+            string text = s.Edit ? $"{aimed.Name}   {_settings.Keys[GameAction.EditDelete]} verwijdert"
+                : $"{aimed.Name}   {_settings.Keys[GameAction.Interact]} of klik";
+            Label(g, text, 16, at.X, at.Y + 40, White);
+        }
+        else g.DrawEllipse(White, new Pen(Shade, 1.5), centre, 3, 3);
+    }
+
+    private void DrawHelp(DrawingContext g)
+    {
+        var rows = new[]
+        {
+            (GameAction.EditAddSpot, "clickspot hier"), (GameAction.EditAddPoint, "vloerpunt hier"),
+            (GameAction.EditNewPath, "nieuw looppad"), (GameAction.EditDelete, "verwijderen"),
+            (GameAction.EditUp, "omhoog"), (GameAction.EditDown, "omlaag"), (GameAction.ToggleEdit, "klaar, ga lopen"),
+        };
+        var keys = rows.Select(r => BodyFigure.Text(_settings.Keys[r.Item1], 14, Yellow, this, true)).ToArray();
+        var names = rows.Select(r => BodyFigure.Text(r.Item2, 14, White, this)).ToArray();
+        double column = keys.Max(k => k.Width) + 16, width = column + names.Max(n => n.Width) + 32, height = rows.Length * 25 + 20;
+        double x = 28, y = ActualHeight - height - 28;
+        g.DrawRectangle(Shade, null, new(x, y, width, height));
+        for (int i = 0; i < rows.Length; i++)
+        {
+            g.DrawText(keys[i], new(x + 16, y + 12 + i * 25));
+            g.DrawText(names[i], new(x + 16 + column, y + 12 + i * 25));
+        }
+    }
+
+    private void DrawPath(DrawingContext g, Pose camera, IReadOnlyList<Vec3> path)
+    {
+        // In short pieces, so a line that passes under the camera only loses the part behind it.
+        var pieces = new List<(Point, Point)>();
+        for (int i = 1; i < path.Count; i++)
+        {
+            int count = Math.Clamp((int)((path[i] - path[i - 1]).Length / 0.2), 1, 200);
+            Point? last = Project(camera, path[i - 1]);
+            for (int j = 1; j <= count; j++)
             {
-                Circle(g, Brushes.LimeGreen, b.X, b.Y, 5);
-                if (previous is { } a) g.DrawLine(pen, a, b);
+                var next = Project(camera, path[i - 1] + (path[i] - path[i - 1]) * ((double)j / count));
+                if (last is { } a && next is { } b) pieces.Add((a, b));
+                last = next;
             }
-            previous = p;
         }
+        foreach (var pen in new[] { PathShade, PathLine })
+            foreach (var (a, b) in pieces) g.DrawLine(pen, a, b);
+        // Squares on the floor, circles at eye height: the two are easy to tell apart.
+        foreach (var point in path)
+            if (Project(camera, point) is { } p) g.DrawRectangle(White, new Pen(Shade, 2), new(p.X - 5, p.Y - 5, 10, 10));
     }
 
-    private PointF? Project(Pose camera, Vec3 point)
+    private Point? Project(Pose camera, Vec3 point) =>
+        Projection.ToScreen(camera, point, _settings.FovDegrees, _settings.FovIsHorizontal, ActualWidth, ActualHeight)
+            is { } p && Math.Abs(p.X) < 4 * ActualWidth && Math.Abs(p.Y) < 4 * ActualHeight ? new Point(p.X, p.Y) : null;
+
+    /// <summary>Outlined text stays readable on a bright windscreen and in a dark cabin.</summary>
+    private void Label(DrawingContext g, string text, double size, double x, double y, Brush brush)
     {
-        var p = Projection.ToScreen(camera, point, _settings.FovDegrees, _settings.FovIsHorizontal, Width, Height);
-        // Far outside the window GDI+ overflows.
-        return p is { } v && Math.Abs(v.X) < 20000 && Math.Abs(v.Y) < 20000 ? new PointF((float)v.X, (float)v.Y) : null;
+        var shape = BodyFigure.Text(text, size, brush, this, true);
+        var outline = shape.BuildGeometry(new(x - shape.Width / 2, y - shape.Height / 2));
+        g.DrawGeometry(null, Outline, outline);
+        g.DrawGeometry(brush, null, outline);
     }
 
-    private static void Circle(Graphics g, Brush brush, float x, float y, float r) =>
-        g.FillEllipse(brush, x - r, y - r, 2 * r, 2 * r);
-
-    private static void Label(Graphics g, Font font, string text, float x, float y, Color color)
+    private static Pen Round(Brush brush, double width)
     {
-        var size = g.MeasureString(text, font);
-        g.FillRectangle(Brushes.Black, x - size.Width / 2 - 10, y - size.Height / 2 - 5, size.Width + 20, size.Height + 10);
-        using var brush = new SolidBrush(color);
-        g.DrawString(text, font, brush, x - size.Width / 2, y - size.Height / 2);
+        var pen = new Pen(brush, width) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        pen.Freeze();
+        return pen;
     }
 
-    protected override void Dispose(bool disposing)
+    /// <summary>Separate layers, so that looking around only redraws the marks.</summary>
+    private sealed class Canvas : FrameworkElement
     {
-        if (disposing) { _timer.Dispose(); _font.Dispose(); _bold.Dispose(); }
-        base.Dispose(disposing);
+        public readonly Layer Marks = new(), Help = new(), Message = new();
+        private readonly Layer[] _layers;
+        public Canvas()
+        {
+            _layers = new[] { Marks, Help, Message };
+            foreach (var layer in _layers) AddVisualChild(layer);
+        }
+        protected override int VisualChildrenCount => _layers.Length;
+        protected override Visual GetVisualChild(int index) => _layers[index];
     }
+
+    private sealed class Layer : DrawingVisual
+    {
+        public void Draw(Action<DrawingContext> draw) { using var g = RenderOpen(); draw(g); }
+    }
+
+    [DllImport("user32", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint window, int index);
+    [DllImport("user32", EntryPoint = "SetWindowLongPtrW")] private static extern nint SetWindowLongPtr(nint window, int index, nint value);
+    [DllImport("user32")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 }

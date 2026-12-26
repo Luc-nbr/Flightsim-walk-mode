@@ -5,6 +5,8 @@ using static WalkMode.App.SimConnectNative;
 
 namespace WalkMode.App;
 
+internal enum SimState { Waiting, Connected, NoLibrary, Failed }
+
 /// <summary>Owns the SimConnect connection and the thread on which the walk session runs.</summary>
 internal sealed unsafe class SimClient : ISimCamera, IDisposable
 {
@@ -30,7 +32,7 @@ internal sealed unsafe class SimClient : ISimCamera, IDisposable
 
     /// <summary>These events are raised on the sim thread.</summary>
     public event Action<string>? AircraftChanged;
-    public event Action<string>? StatusChanged;
+    public event Action<SimState, string>? StatusChanged;
     public event Action<string>? Log;
 
     public void Start() => _thread.Start();
@@ -79,18 +81,18 @@ internal sealed unsafe class SimClient : ISimCamera, IDisposable
         {
             try
             {
-                if (Load(_settings.SimConnectDll) is { } error) SetStatus(error);
+                if (Load(_settings.SimConnectDll) is { } error) SetStatus(SimState.NoLibrary, error);
                 else if (Connect())
                 {
-                    SetStatus("Verbonden met MSFS");
+                    SetStatus(SimState.Connected, "Verbonden met MSFS");
                     Pump();
                 }
-                else SetStatus("Wacht op MSFS 2024");
+                else SetStatus(SimState.Waiting, "Wacht op MSFS 2024");
             }
             catch (Exception e)
             {
                 Log?.Invoke("SimConnect: " + e);
-                SetStatus("SimConnect-fout: " + e.Message);
+                SetStatus(SimState.Failed, "SimConnect-fout: " + e.Message);
             }
             Close();
             // Commands given without a connection have no meaning later on.
@@ -192,10 +194,10 @@ internal sealed unsafe class SimClient : ISimCamera, IDisposable
         if (result < 0) Log?.Invoke($"0x{result:X8} bij {call}");
     }
 
-    private void SetStatus(string status)
+    private void SetStatus(SimState state, string status)
     {
         if (_status == status) return;
         _status = status;
-        StatusChanged?.Invoke(status);
+        StatusChanged?.Invoke(state, status);
     }
 }

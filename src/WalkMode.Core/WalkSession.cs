@@ -41,6 +41,9 @@ public sealed class WalkSession
     private Pose _pose, _blendFrom;
     private Spot? _target, _lastSpot;
     private volatile Snapshot _snapshot;
+    // Copies for the snapshots; they are only replaced when the profile changes.
+    private IReadOnlyList<Spot> _spotList = Array.Empty<Spot>();
+    private IReadOnlyList<IReadOnlyList<Vec3>> _pathList = Array.Empty<IReadOnlyList<Vec3>>();
 
     public WalkSession(Settings settings, ISimCamera camera, IViewSwitcher views)
     {
@@ -71,6 +74,8 @@ public sealed class WalkSession
     public void ProfileEdited(bool save = true)
     {
         _walker.Area = new WalkArea(_profile.Paths);
+        _spotList = _profile.Spots.ToArray();
+        _pathList = _profile.Paths.Select(p => (IReadOnlyList<Vec3>)p.Points.ToArray()).ToArray();
         _snapshot = MakeSnapshot(null);
         if (save) ProfileChanged?.Invoke(_profile);
     }
@@ -200,7 +205,7 @@ public sealed class WalkSession
         _editFloor = _walker.Feet.Y;
         _timer = 0;
         State = _edit ? WalkState.Walking : WalkState.StandingUp;
-        if (_edit) Message?.Invoke("Bewerkmodus");
+        if (_edit) Message?.Invoke("Toestel inrichten");
     }
 
     /// <summary>Rejects a pose from an outside view; walking should start in the cockpit then.</summary>
@@ -241,7 +246,7 @@ public sealed class WalkSession
         _edit = on;
         if (on) _editFloor = _walker.Feet.Y;
         else _walker.Place(EditFeet, _pose.Yaw, _pose.Pitch);
-        Message?.Invoke(on ? "Bewerkmodus" : "Loopmodus");
+        Message?.Invoke(on ? "Toestel inrichten" : "Lopen");
     }
 
     /// <summary>The floor under the camera. It is known from the seat or path where editing began
@@ -311,7 +316,6 @@ public sealed class WalkSession
         _snapshot = MakeSnapshot(null);
     }
 
-    private Snapshot MakeSnapshot(Spot? aimed) => new(State, _edit, _pose, aimed, _profile.Spots.ToArray(),
-        _edit ? _profile.Paths.Select(p => (IReadOnlyList<Vec3>)p.Points.ToArray()).ToArray()
-              : Array.Empty<IReadOnlyList<Vec3>>());
+    private Snapshot MakeSnapshot(Spot? aimed) => new(State, _edit, _pose, aimed, _spotList,
+        _edit ? _pathList : Array.Empty<IReadOnlyList<Vec3>>());
 }

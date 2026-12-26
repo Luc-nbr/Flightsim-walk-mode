@@ -22,6 +22,7 @@ internal sealed class InputHook : IDisposable
     private uint _threadId;
     private nint _lastWindow;
     private bool _lastWindowIsSim, _wasLooking;
+    private long _settledAt;
 
     public InputHook(InputRouter router)
     {
@@ -108,10 +109,13 @@ internal sealed class InputHook : IDisposable
                         SetCursorPos(centre.X, centre.Y);
                     }
                     _wasLooking = true;
+                    _settledAt = Environment.TickCount64 + 50;
                     return true;
                 }
                 _wasLooking = looking;
                 if (!looking || !GetCursorPos(out var cursor)) return false;
+                // Movement from before the cursor went to the centre would turn the head with a jerk.
+                if (Environment.TickCount64 < _settledAt) return true;
                 // The event is dropped, so the cursor stays put and each event is a pure movement.
                 return _router.MouseMove(Marshal.ReadInt32(lParam) - cursor.X, Marshal.ReadInt32(lParam, 4) - cursor.Y, true);
             default: return false;

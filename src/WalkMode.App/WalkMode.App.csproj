@@ -4,12 +4,16 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
+    <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon, which WPF does not have. -->
     <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>WalkMode</AssemblyName>
     <RootNamespace>WalkMode.App</RootNamespace>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>walkmode.ico</ApplicationIcon>
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
@@ -17,6 +21,12 @@
     <DebugType>embedded</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+    <Resource Include="Fonts/*.otf" />
+    <Resource Include="walkmode.ico" />
+    <EmbeddedResource Include="Fonts/OFL.txt" />
     <ProjectReference Include="../WalkMode.Core/WalkMode.Core.csproj" />
   </ItemGroup>
 </Project>

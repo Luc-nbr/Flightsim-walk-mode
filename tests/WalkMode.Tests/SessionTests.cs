@@ -30,6 +30,12 @@ public class SessionTests : ISimCamera, IViewSwitcher
         for (double t = 0; t < seconds; t += 0.02) _session.Frame(0.02, input);
     }
 
+    private void Add(Spot spot)
+    {
+        _profile.Spots.Add(spot);
+        _session.ProfileEdited();
+    }
+
     private void Start(GameAction how = GameAction.ToggleWalk, Pose? pose = null)
     {
         _session.Command(how);
@@ -40,7 +46,7 @@ public class SessionTests : ISimCamera, IViewSwitcher
     [Fact]
     public void Stand_up_walk_and_click_back_to_a_view()
     {
-        _profile.Spots.Add(new() { Name = "Co", Position = new(0.5, 0, 0), ViewGuid = "g2" });
+        Add(new() { Name = "Co", Position = new(0.5, 0, 0), ViewGuid = "g2" });
         Start();
         Assert.Equal(new[] { "acquire", "pose?" }, _calls);
         Run(0.02);
@@ -70,7 +76,7 @@ public class SessionTests : ISimCamera, IViewSwitcher
     [Fact]
     public void Missing_view_is_reported()
     {
-        _profile.Spots.Add(new() { Name = "Co", Position = new(0, 0.4, 1), ViewGuid = "weg" });
+        Add(new() { Name = "Co", Position = new(0, 0.4, 1), ViewGuid = "weg" });
         _chaseWorks = false;
         Start(pose: default(Pose));
         Run(1);

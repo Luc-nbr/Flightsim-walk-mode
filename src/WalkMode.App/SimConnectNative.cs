@@ -85,8 +85,8 @@ internal static unsafe class SimConnectNative
             NativeLibrary.Free(library);
         }
         return foundOld
-            ? "SimConnect.dll is te oud: SDK 1.6.6 of nieuwer is nodig"
-            : "SimConnect.dll niet gevonden: zet hem naast WalkMode.exe (zie README)";
+            ? "SimConnect.dll is te oud. Nodig is de versie uit SDK 1.6.6 of nieuwer."
+            : "SimConnect.dll is niet gevonden. Je vindt hem in de MSFS 2024 SDK, onder SimConnect SDK in de map lib.";
     }
 
     private static nint _library;

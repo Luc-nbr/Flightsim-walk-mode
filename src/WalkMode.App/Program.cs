@@ -1,3 +1,8 @@
+using System.Diagnostics;
+using System.Windows;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
+
 namespace WalkMode.App;
 
 internal static class Program
@@ -12,10 +17,12 @@ internal static class Program
         using var single = new Mutex(true, "WalkMode.SingleInstance", out bool first);
         if (!first)
         {
-            MessageBox.Show("WalkMode draait al; kijk bij de pictogrammen naast de klok.", "WalkMode");
+            MessageBox.Show("WalkMode draait al. Je vindt het bij de pictogrammen naast de klok.", "WalkMode");
             return;
         }
-        ApplicationConfiguration.Initialize();
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new() { Source = new("pack://application:,,,/WalkMode;component/Theme.xaml") });
+        Theme.Apply(app.Resources);
         Directory.CreateDirectory(Folder);
         File.Delete(LogPath);
 
@@ -28,23 +35,26 @@ internal static class Program
         var input = new InputRouter(settings);
         var chasePlane = new ChasePlaneClient(settings);
         using var sim = new SimClient(settings, input, chasePlane);
-        using var form = new MainForm(settings, input, sim, chasePlane, SaveSettings);
-        using var overlay = new Overlay(settings, sim.Session);
+        var window = new MainWindow(settings, input, sim, chasePlane, SaveSettings);
+        var overlay = new Overlay(settings, sim.Session);
         using var hook = new InputHook(input);
-        _ = form.Handle; // Needed before other threads can call BeginInvoke.
-        void Ui(Action action) { if (!form.IsDisposed) form.BeginInvoke(action); }
+        void Ui(Action action) => app.Dispatcher.BeginInvoke(action);
+        SystemEvents.UserPreferenceChanged += (_, e) =>
+        {
+            if (e.Category == UserPreferenceCategory.General) Ui(() => { Theme.Apply(app.Resources); window.ThemeChanged(); });
+        };
 
         chasePlane.Log += Log;
-        chasePlane.Changed += () => Ui(form.RefreshViews);
+        chasePlane.Changed += () => Ui(window.RefreshViews);
         input.Pressed += action => sim.Post(() => sim.Session.Command(action));
         sim.Log += Log;
-        sim.StatusChanged += status => { Log(status); Ui(() => form.SetSimStatus(status)); };
+        sim.StatusChanged += (state, status) => { Log(status); Ui(() => window.SetSimStatus(state, status)); };
         sim.Session.Message += text => { Log(text); Ui(() => overlay.ShowMessage(text)); };
         sim.Session.ProfileChanged += profile =>
         {
             if (profile.Aircraft.Length == 0) return;
             JsonFile.Save(ProfilePath(profile.Aircraft), profile);
-            Ui(() => form.ShowProfile(profile));
+            Ui(() => window.ShowProfile(profile));
         };
         string aircraft = "";
         sim.AircraftChanged += title =>
@@ -55,26 +65,33 @@ internal static class Program
             var profile = JsonFile.Load<AircraftProfile>(ProfilePath(title));
             profile.Aircraft = title;
             sim.Session.LoadProfile(profile);
-            Ui(() => form.ShowProfile(profile));
+            Ui(() => window.ShowProfile(profile));
         };
 
-        using var menu = new ContextMenuStrip();
-        void Open() { form.Show(); form.WindowState = FormWindowState.Normal; form.Activate(); }
-        menu.Items.Add("Instellingen", null, (_, _) => Open());
-        menu.Items.Add("Map met gegevens", null, (_, _) => System.Diagnostics.Process.Start("explorer.exe", Folder));
-        menu.Items.Add("Afsluiten", null, (_, _) => Application.Exit());
-        using var tray = new NotifyIcon
+        void Open()
         {
-            Icon = SystemIcons.Application, Text = "WalkMode", Visible = true, ContextMenuStrip = menu,
-        };
-        tray.DoubleClick += (_, _) => Open();
+            window.Show();
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
+        using var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("WalkMode openen", null, (_, _) => Open());
+        menu.Items.Add("Map met gegevens openen", null, (_, _) => OpenFolder());
+        menu.Items.Add("Afsluiten", null, (_, _) => app.Shutdown());
+        using var iconFile = Application.GetResourceStream(new("pack://application:,,,/WalkMode;component/walkmode.ico")).Stream;
+        using var icon = new System.Drawing.Icon(iconFile, Forms.SystemInformation.SmallIconSize);
+        using var tray = new Forms.NotifyIcon { Icon = icon, Text = "WalkMode", Visible = true, ContextMenuStrip = menu };
+        tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Open(); };
 
         sim.Start();
         _ = Task.Run(() => chasePlane.RunAsync(stop.Token));
-        form.Show();
-        Application.Run();
+        window.Show();
+        app.Run();
+        window.Flush();
         stop.Cancel();
     }
+
+    public static void OpenFolder() => Process.Start("explorer.exe", Folder);
 
     private static string LogPath => Path.Combine(Folder, "walkmode.log");
 
