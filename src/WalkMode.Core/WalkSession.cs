@@ -24,7 +24,10 @@ public enum WalkState { Idle, Acquiring, StandingUp, Walking, SittingDown }
 
 /// <summary>What the overlay needs to draw; immutable, so it can cross threads.</summary>
 public sealed record Snapshot(WalkState State, bool Edit, Pose Pose, Spot? Aimed,
-    IReadOnlyList<Spot> Spots, IReadOnlyList<IReadOnlyList<Vec3>> Paths);
+    IReadOnlyList<Spot> Spots, IReadOnlyList<Corridor> Paths);
+
+/// <summary>A copy of a floor path that another thread can draw.</summary>
+public sealed record Corridor(double Radius, IReadOnlyList<Vec3> Points);
 
 /// <summary>The walk mode state machine. All members are used from the sim thread, except Snapshot.</summary>
 public sealed class WalkSession
@@ -43,7 +46,7 @@ public sealed class WalkSession
     private volatile Snapshot _snapshot;
     // Copies for the snapshots; they are only replaced when the profile changes.
     private IReadOnlyList<Spot> _spotList = Array.Empty<Spot>();
-    private IReadOnlyList<IReadOnlyList<Vec3>> _pathList = Array.Empty<IReadOnlyList<Vec3>>();
+    private IReadOnlyList<Corridor> _pathList = Array.Empty<Corridor>();
 
     public WalkSession(Settings settings, ISimCamera camera, IViewSwitcher views)
     {
@@ -75,7 +78,7 @@ public sealed class WalkSession
     {
         _walker.Area = new WalkArea(_profile.Paths);
         _spotList = _profile.Spots.ToArray();
-        _pathList = _profile.Paths.Select(p => (IReadOnlyList<Vec3>)p.Points.ToArray()).ToArray();
+        _pathList = _profile.Paths.Select(p => new Corridor(p.Radius, p.Points.ToArray())).ToArray();
         _snapshot = MakeSnapshot(null);
         if (save) ProfileChanged?.Invoke(_profile);
     }
@@ -317,5 +320,5 @@ public sealed class WalkSession
     }
 
     private Snapshot MakeSnapshot(Spot? aimed) => new(State, _edit, _pose, aimed, _spotList,
-        _edit ? _pathList : Array.Empty<IReadOnlyList<Vec3>>());
+        _edit ? _pathList : Array.Empty<Corridor>());
 }

@@ -13,7 +13,11 @@ internal sealed class Overlay : Window
     // Opaque: a question must be readable in front of any cockpit.
     private static readonly Brush PromptBack = Theme.Freeze(Color.FromRgb(0x0C, 0x11, 0x16));
     private static readonly Brush Shade = Theme.Freeze(Color.FromArgb(0xD0, 0x0C, 0x11, 0x16));
-    private static readonly Pen Outline = Round(Shade, 4), PathLine = Round(White, 2), PathShade = Round(Shade, 5);
+    private static readonly Brush Plate = Theme.Freeze(Color.FromArgb(0xE6, 0x12, 0x1B, 0x23)), Quiet = Theme.Freeze(Color.FromRgb(0xD0, 0xDA, 0xE1)),
+        KeyBack = Theme.Freeze(Color.FromRgb(0x26, 0x35, 0x41));
+    private static readonly Brush Soft = Theme.Freeze(Color.FromArgb(0x50, 0x0C, 0x11, 0x16)), Floor = Theme.Freeze(Color.FromRgb(0x5B, 0xB8, 0xE8));
+    private static readonly Pen Outline = Round(Shade, 4), FloorEdge = Round(White, 5), KeyEdge = Round(Theme.Freeze(Color.FromRgb(0x6B, 0x7F, 0x8E)), 1),
+        PointEdge = Round(Theme.Freeze(Color.FromRgb(0x1F, 0x6F, 0x9E)), 3), SpotEdge = Round(White, 2.5), AimEdge = Round(Yellow, 3.5), AimShade = Round(Soft, 8);
 
     private readonly Settings _settings;
     private readonly WalkSession _session;
@@ -101,7 +105,7 @@ internal sealed class Overlay : Window
         if (_drawn == null || message != _messageShown || s.Edit != _drawn.Edit)
         {
             _canvas.Help.Draw(g => { if (s.Edit) DrawHelp(g); });
-            _canvas.Message.Draw(g => { if (message) Label(g, _message, 17, ActualWidth / 2, ActualHeight * 0.80, White); });
+            _canvas.Message.Draw(g => { if (message) Pill(g, _message, null, ActualWidth / 2, ActualHeight * 0.86, 17); });
         }
         (_drawn, _messageShown) = (s, message);
     }
@@ -130,62 +134,149 @@ internal sealed class Overlay : Window
     private void DrawMarks(DrawingContext g, Snapshot s)
     {
         if (s.State != WalkState.Walking) return;
-        foreach (var path in s.Paths) DrawPath(g, s.Pose, path);
-        foreach (var (spot, p) in VisibleSpots(s))
-            if (spot != s.Aimed) g.DrawEllipse(Yellow, new Pen(Shade, 2), p, 6, 6);
+        if (s.Paths.Count > 0) DrawFloor(g, s);
+        foreach (var (spot, p) in VisibleSpots(s).OrderByDescending(v => (v.Spot.Position - s.Pose.Eye).Length))
+        {
+            if (spot == s.Aimed) continue;
+            double distance = (spot.Position - s.Pose.Eye).Length, size = Math.Clamp(16 / Math.Max(distance, 0.1), 5.5, 9);
+            g.DrawEllipse(Soft, null, p + new Vector(0, 1.5), size + 3.5, size + 3.5);
+            g.DrawEllipse(Yellow, SpotEdge, p, size, size);
+            // Names help while setting up; while walking they would only be in the way.
+            if (s.Edit && distance < 6) Pill(g, spot.Name, null, p.X, p.Y - size - 22, 13);
+        }
 
         var centre = new Point(ActualWidth / 2, ActualHeight / 2);
         if (s.Aimed is { } aimed && Project(s.Pose, aimed.Position) is { } at)
         {
-            g.DrawEllipse(null, new Pen(Shade, 7), at, 17, 17);
-            g.DrawEllipse(null, new Pen(Yellow, 3), at, 17, 17);
-            string text = s.Edit ? $"{aimed.Name}   {_settings.Keys[GameAction.EditDelete]} verwijdert"
-                : $"{aimed.Name}   {_settings.Keys[GameAction.Interact]} of klik";
-            Label(g, text, 16, at.X, at.Y + 40, White);
+            g.DrawEllipse(null, AimShade, at, 18, 18);
+            g.DrawEllipse(null, AimEdge, at, 18, 18);
+            g.DrawEllipse(Yellow, SpotEdge, at, 7, 7);
+            var (key, what) = s.Edit ? (GameAction.EditDelete, "verwijdert") : (GameAction.Interact, "of klik");
+            Pill(g, aimed.Name, (_settings.Keys[key], what), at.X, at.Y + 48, 16);
         }
-        else g.DrawEllipse(White, new Pen(Shade, 1.5), centre, 3, 3);
+        else
+        {
+            g.DrawEllipse(Soft, null, centre, 5, 5);
+            g.DrawEllipse(White, null, centre, 2.5, 2.5);
+        }
     }
 
     private void DrawHelp(DrawingContext g)
     {
-        var rows = new[]
+        var groups = new[]
         {
-            (GameAction.EditAddSpot, "clickspot hier"), (GameAction.EditAddPoint, "vloerpunt hier"),
-            (GameAction.EditNewPath, "nieuw looppad"), (GameAction.EditDelete, "verwijderen"),
-            (GameAction.EditUp, "omhoog"), (GameAction.EditDown, "omlaag"), (GameAction.ToggleEdit, "klaar, ga lopen"),
+            new[] { (GameAction.EditAddPoint, "vloerpunt hier"), (GameAction.EditNewPath, "nieuw looppad"),
+                (GameAction.EditAddSpot, "clickspot hier"), (GameAction.EditDelete, "verwijderen") },
+            new[] { (GameAction.EditUp, "omhoog"), (GameAction.EditDown, "omlaag") },
+            new[] { (GameAction.ToggleEdit, "klaar, ga lopen") },
         };
-        var keys = rows.Select(r => BodyFigure.Text(_settings.Keys[r.Item1], 14, Yellow, this, true)).ToArray();
-        var names = rows.Select(r => BodyFigure.Text(r.Item2, 14, White, this)).ToArray();
-        double column = keys.Max(k => k.Width) + 16, width = column + names.Max(n => n.Width) + 32, height = rows.Length * 25 + 20;
+        const double row = 32, gap = 14, pad = 20, head = 40;
+        var keys = groups.SelectMany(r => r).ToDictionary(r => r.Item1, r => BodyFigure.Text(_settings.Keys[r.Item1], 13, White, this, true));
+        var title = BodyFigure.Text("Toestel inrichten", 17, White, this, true);
+        double column = keys.Values.Max(k => k.Width) + 18 + 14;
+        double width = Math.Max(title.Width, column + groups.SelectMany(r => r).Max(r => BodyFigure.Text(r.Item2, 15, White, this).Width)) + 2 * pad;
+        double height = head + groups.Sum(r => r.Length) * row + (groups.Length - 1) * gap + 2 * pad - 8;
         double x = 28, y = ActualHeight - height - 28;
-        g.DrawRectangle(Shade, null, new(x, y, width, height));
-        for (int i = 0; i < rows.Length; i++)
+        g.DrawRoundedRectangle(Plate, null, new(x, y, width, height), 18, 18);
+        g.DrawText(title, new(x + pad, y + pad - 2));
+        double line = y + pad + head;
+        foreach (var group in groups)
         {
-            g.DrawText(keys[i], new(x + 16, y + 12 + i * 25));
-            g.DrawText(names[i], new(x + 16 + column, y + 12 + i * 25));
+            foreach (var (action, name) in group)
+            {
+                KeyCap(g, keys[action], x + pad, line + row / 2 - 4);
+                var text = BodyFigure.Text(name, 15, White, this);
+                g.DrawText(text, new(x + pad + column, line + row / 2 - 4 - text.Height / 2));
+                line += row;
+            }
+            line += gap;
         }
     }
 
-    private void DrawPath(DrawingContext g, Pose camera, IReadOnlyList<Vec3> path)
+    private void KeyCap(DrawingContext g, FormattedText key, double x, double middle)
     {
-        // In short pieces, so a line that passes under the camera only loses the part behind it.
-        var pieces = new List<(Point, Point)>();
-        for (int i = 1; i < path.Count; i++)
+        g.DrawRoundedRectangle(KeyBack, KeyEdge, new(x, middle - 12, key.Width + 18, 24), 7, 7);
+        g.DrawText(key, new(x + 9, middle - key.Height / 2));
+    }
+
+    /// <summary>Text on its own dark ground, so it can be read in front of a bright windscreen and in a dark cabin.</summary>
+    private void Pill(DrawingContext g, string text, (string Key, string What)? action, double x, double y, double size)
+    {
+        var name = BodyFigure.Text(text, size, White, this, true);
+        var key = action is { } a ? BodyFigure.Text(a.Key, 13, White, this, true) : null;
+        var what = action is { } b ? BodyFigure.Text(b.What, size - 1, Quiet, this) : null;
+        double height = size + 20, pad = height / 2 - 1;
+        double width = name.Width + 2 * pad + (key == null ? 0 : 14 + key.Width + 18 + 8 + what!.Width);
+        x = Math.Clamp(x - width / 2, 8, Math.Max(8, ActualWidth - width - 8));
+        g.DrawRoundedRectangle(Plate, null, new(x, y - height / 2, width, height), height / 2, height / 2);
+        g.DrawText(name, new(x + pad, y - name.Height / 2));
+        if (key == null) return;
+        double after = x + pad + name.Width + 14;
+        KeyCap(g, key, after, y);
+        g.DrawText(what!, new(after + key.Width + 18 + 8, y - what!.Height / 2));
+    }
+
+    /// <summary>The floor you can walk on, at its real width.</summary>
+    private void DrawFloor(DrawingContext g, Snapshot s)
+    {
+        var camera = s.Pose;
+        // In short pieces, so a path that passes under the camera only loses the part behind it.
+        var floor = new StreamGeometry { FillRule = FillRule.Nonzero };
+        using (var shape = floor.Open())
         {
-            int count = Math.Clamp((int)((path[i] - path[i - 1]).Length / 0.2), 1, 200);
-            Point? last = Project(camera, path[i - 1]);
-            for (int j = 1; j <= count; j++)
+            foreach (var path in s.Paths)
             {
-                var next = Project(camera, path[i - 1] + (path[i] - path[i - 1]) * ((double)j / count));
-                if (last is { } a && next is { } b) pieces.Add((a, b));
-                last = next;
+                for (int i = 0; i < path.Points.Count; i++)
+                {
+                    Disc(shape, camera, path.Points[i], path.Radius);
+                    if (i == 0) continue;
+                    Vec3 from = path.Points[i - 1], step = path.Points[i] - from;
+                    double length = Math.Sqrt(step.X * step.X + step.Z * step.Z);
+                    if (length < 1e-3) continue;
+                    var side = new Vec3(step.Z / length, 0, -step.X / length) * path.Radius;
+                    int count = Math.Clamp((int)(length / 0.2), 1, 200);
+                    for (int j = 0; j < count; j++)
+                    {
+                        Vec3 a = from + step * ((double)j / count), b = from + step * ((double)(j + 1) / count);
+                        Piece(shape, camera, a - side, a + side, b + side, b - side);
+                    }
+                }
             }
         }
-        foreach (var pen in new[] { PathShade, PathLine })
-            foreach (var (a, b) in pieces) g.DrawLine(pen, a, b);
-        // Squares on the floor, circles at eye height: the two are easy to tell apart.
-        foreach (var point in path)
-            if (Project(camera, point) is { } p) g.DrawRectangle(White, new Pen(Shade, 2), new(p.X - 5, p.Y - 5, 10, 10));
+        floor.Freeze();
+        // As one see-through layer: the edge under the fill leaves only the outer line of all paths together.
+        g.PushOpacity(0.5);
+        g.DrawGeometry(null, FloorEdge, floor);
+        g.DrawGeometry(Floor, null, floor);
+        g.Pop();
+        foreach (var point in s.Paths.SelectMany(p => p.Points))
+            if (Project(camera, point) is { } p) g.DrawEllipse(White, PointEdge, p, 6, 6);
+    }
+
+    private void Disc(StreamGeometryContext shape, Pose camera, Vec3 centre, double radius)
+    {
+        // Slices rather than one outline: near the camera only the slices behind it are left out.
+        const int slices = 24;
+        for (int i = 0; i < slices; i++)
+        {
+            Vec3 At(int n) => centre + Vec3.Direction(n * 360.0 / slices, 0) * radius;
+            Piece(shape, camera, centre, At(i), At(i + 1));
+        }
+    }
+
+    private void Piece(StreamGeometryContext shape, Pose camera, params Vec3[] corners)
+    {
+        var points = new Point[corners.Length];
+        double area = 0;
+        for (int i = 0; i < corners.Length; i++)
+        {
+            if (Project(camera, corners[i]) is not { } p) return;
+            points[i] = p;
+        }
+        for (int i = 0; i < points.Length; i++) area += Vector.CrossProduct((Vector)points[i], (Vector)points[(i + 1) % points.Length]);
+        if (area < 0) Array.Reverse(points); // One direction, or overlapping pieces would cancel out.
+        shape.BeginFigure(points[0], true, true);
+        shape.PolyLineTo(points[1..], true, true);
     }
 
     private Point? Project(Pose camera, Vec3 point) =>
