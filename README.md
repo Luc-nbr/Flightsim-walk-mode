@@ -37,7 +37,7 @@ dotnet publish src/WalkMode.App -c Release -o dist
 | `Alt` vasthouden | Muis vrij |
 | `Ctrl+Alt+E` | Toestel inrichten, en weer gaan lopen |
 
-Het WalkMode-venster heeft drie tabbladen: **Toestel** met een kaart van je looppaden en clickspots, **Lopen** met je
+Het WalkMode-venster heeft vier tabbladen: **Meten** voor de eerste test, **Toestel** met een kaart van je looppaden en clickspots, **Lopen** met je
 lichaamslengte, hurkhoogte, tempo, hoofdbeweging, beeldhoek en muis, en **Toetsen**. Sluit je het venster, dan blijft
 WalkMode bij de klok staan. Rennen en hurken kunnen ook met één druk aan en uit. Klik je niet op een clickspot, dan gaat de
 klik naar de sim, zodat je deuren en schakelaars kunt bedienen.
@@ -51,7 +51,7 @@ Dit doe je één keer per toestel. De sim geeft add-ons geen informatie over wan
 3. Druk op `O`: hier komt een clickspot, gekoppeld aan die view. Klopt de koppeling niet, kies de view dan in het
    tabblad **Toestel**.
 4. Zweef naar het gangpad en druk op `P` voor een vloerpunt. Ga naar de volgende bocht en druk weer op `P`. Tussen de
-   punten ontstaat een looppad. De witte vierkantjes horen op de vloer te liggen; `PageUp` en `PageDown` verschuiven de
+   punten ontstaat een looppad. Het blauwe pad hoort op de vloer te liggen; `PageUp` en `PageDown` verschuiven de
    hoogte.
 5. `N` begint een nieuw pad. Leg bij een trap een punt onderaan en een punt bovenaan.
 6. Druk op `Ctrl+Alt+E`. Je loopt nu op je eigen paden.
