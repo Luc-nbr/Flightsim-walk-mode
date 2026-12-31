@@ -53,6 +53,8 @@ internal sealed class InputHook : IDisposable
     }
 
     /// <summary>The MSFS window if it is active, otherwise 0.</summary>
+    public static bool SimIsActive => ActiveSimWindow() != 0;
+
     public static nint ActiveSimWindow()
     {
         nint window = GetForegroundWindow();
@@ -122,6 +124,38 @@ internal sealed class InputHook : IDisposable
         }
     }
 
+    /// <summary>Presses Left Shift + C long enough for a sim that reads the keyboard once per frame.</summary>
+    public static async Task PressShiftC()
+    {
+        // Virtual key and scan code: which of the two the sim reads is not documented.
+        const ushort shift = 0xA0, shiftScan = 0x2A, c = 0x43, cScan = 0x2E;
+        Send(shift, shiftScan, true);
+        await Task.Delay(60);
+        Send(c, cScan, true);
+        await Task.Delay(120);
+        Send(c, cScan, false);
+        await Task.Delay(60);
+        Send(shift, shiftScan, false);
+    }
+
+    private static void Send(ushort key, ushort scan, bool down)
+    {
+        const uint keyboard = 1, keyUp = 2;
+        var input = new KeyInput { Type = keyboard, Key = key, Scan = scan, Flags = down ? 0 : keyUp };
+        SendInput(1, ref input, Marshal.SizeOf<KeyInput>());
+    }
+
+    // INPUT with its keyboard member; the size is that of the largest member.
+    [StructLayout(LayoutKind.Explicit, Size = 40)]
+    private struct KeyInput
+    {
+        [FieldOffset(0)] public uint Type;
+        [FieldOffset(8)] public ushort Key;
+        [FieldOffset(10)] public ushort Scan;
+        [FieldOffset(12)] public uint Flags;
+    }
+
+    [DllImport("user32", SetLastError = true)] private static extern uint SendInput(uint count, ref KeyInput input, int size);
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; public Point(int x, int y) => (X, Y) = (x, y); }
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Msg { public nint Window; public uint Id; public nint W, L; public uint Time; public Point P; public uint Extra; }

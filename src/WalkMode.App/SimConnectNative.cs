@@ -12,8 +12,10 @@ internal static unsafe class SimConnectNative
     public const int EFail = unchecked((int)0x80004005);
 
     public const uint RecvException = 1, RecvQuit = 3, RecvEventFrame = 7, RecvSimobjectData = 8;
-    public const uint DatatypeString256 = 9, PeriodSecond = 4, RequestFlagChanged = 1, Unused = uint.MaxValue;
-    public const uint ReferentialEyepoint = 3;
+    public const uint DatatypeFloat64 = 4, DatatypeString256 = 9, PeriodNever = 0, PeriodSimFrame = 3, PeriodSecond = 4, RequestFlagChanged = 1, Unused = uint.MaxValue;
+    public const uint ReferentialSimObject = 1, ReferentialEyepoint = 3;
+    /// <summary>Stands for the user's character in the walkaround.</summary>
+    public const uint ObjectAvatar = uint.MaxValue - 128 + 1;
     // TARGETED rather than ROTATION: a look-at point has no undocumented sign conventions.
     public const uint MaskPosition = 1, MaskTargeted = 4, MaskFov = 8;
     public const uint FlagInteraction = 1;
@@ -58,6 +60,9 @@ internal static unsafe class SimConnectNative
         uint type, float epsilon, uint datumId);
     [DllImport(Dll)] public static extern int SimConnect_RequestDataOnSimObject(nint handle, uint requestId, uint defineId,
         uint objectId, uint period, uint flags, uint origin, uint interval, uint limit);
+    [DllImport(Dll)] public static extern int SimConnect_GetLastSentPacketID(nint handle, out uint id);
+    [DllImport(Dll)] public static extern int SimConnect_SetDataOnSimObject(nint handle, uint defineId, uint objectId,
+        uint flags, uint count, uint unitSize, double* data);
     [DllImport(Dll)] public static extern int SimConnect_CameraAcquire(nint handle, [MarshalAs(UnmanagedType.LPStr)] string client);
     [DllImport(Dll)] public static extern int SimConnect_CameraRelease(nint handle, [MarshalAs(UnmanagedType.LPStr)] string definition);
     [DllImport(Dll)] public static extern int SimConnect_CameraGet(nint handle, uint referential);

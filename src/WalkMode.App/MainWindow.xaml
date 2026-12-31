@@ -11,6 +11,7 @@
           <RadioButton x:Name="AircraftTab" Style="{StaticResource Tab}" Content="Toestel" IsChecked="True" Checked="TabChanged"/>
           <RadioButton x:Name="WalkTab" Style="{StaticResource Tab}" Content="Lopen" Checked="TabChanged"/>
           <RadioButton x:Name="KeysTab" Style="{StaticResource Tab}" Content="Toetsen" Checked="TabChanged"/>
+          <RadioButton x:Name="ProbeTab" Style="{StaticResource Tab}" Content="Meten" Checked="TabChanged"/>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -57,6 +58,17 @@
           <StackPanel x:Name="KeysLeft"/>
           <StackPanel x:Name="KeysRight" Grid.Column="2"/>
         </Grid>
+      </ScrollViewer>
+
+      <ScrollViewer x:Name="ProbePage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" Focusable="False">
+        <StackPanel Margin="28,22,28,24" MaxWidth="640" HorizontalAlignment="Left">
+          <TextBlock x:Name="ProbeTitle" Style="{StaticResource Title}" Text="Meet hoe jouw sim reageert" Margin="0,0,0,12"/>
+          <TextBlock x:Name="ProbeText" Style="{StaticResource Note}" Margin="0,0,0,20"/>
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="ProbeStart" Content="Meting starten" Click="ProbeStartClicked"/>
+            <Button x:Name="ProbeCopy" Content="Verslag kopiëren" Margin="10,0,0,0" Visibility="Collapsed" Click="ProbeCopyClicked"/>
+          </StackPanel>
+        </StackPanel>
       </ScrollViewer>
     </Grid>
   </DockPanel>

@@ -36,7 +36,7 @@ internal static class Program
         var chasePlane = new ChasePlaneClient(settings);
         using var sim = new SimClient(settings, input, chasePlane);
         var window = new MainWindow(settings, input, sim, chasePlane, SaveSettings);
-        var overlay = new Overlay(settings, sim.Session);
+        var overlay = new Overlay(settings, sim.Session, sim.Probe);
         using var hook = new InputHook(input);
         void Ui(Action action) => app.Dispatcher.BeginInvoke(action);
         SystemEvents.UserPreferenceChanged += (_, e) =>
@@ -46,7 +46,25 @@ internal static class Program
 
         chasePlane.Log += Log;
         chasePlane.Changed += () => Ui(window.RefreshViews);
-        input.Pressed += action => sim.Post(() => sim.Session.Command(action));
+        input.Pressed += action => sim.Post(() => { if (!sim.Probe.Running) sim.Session.Command(action); });
+        input.Intercept = key =>
+        {
+            const int escape = 0x1B, space = 0x20, left = 0x25, up = 0x26, right = 0x27, down = 0x28;
+            if (!sim.Probe.Running || (key != escape && !sim.Probe.Waiting)) return false;
+            ProbeKey? answer = key switch
+            {
+                escape => ProbeKey.Cancel, space => ProbeKey.Repeat, left => ProbeKey.Left,
+                up => ProbeKey.Up, right => ProbeKey.Right, down => ProbeKey.Down, _ => null,
+            };
+            if (answer is not { } a) return false;
+            sim.Post(() => sim.Probe.Answer(a));
+            return true;
+        };
+        sim.Probe.Finished += (report, complete) =>
+        {
+            File.WriteAllText(Path.Combine(Folder, "meting.txt"), report);
+            Ui(() => window.ShowProbe(report, complete));
+        };
         sim.Log += Log;
         sim.StatusChanged += (state, status) => { Log(status); Ui(() => window.SetSimStatus(state, status)); };
         sim.Session.Message += text => { Log(text); Ui(() => overlay.ShowMessage(text)); };

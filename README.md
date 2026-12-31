@@ -64,7 +64,12 @@ kun je met anderen delen; alleen de koppeling met hun eigen ChasePlane-views moe
 
 ## Eerste test in de sim
 
-Deze punten hangen af van gedrag dat niet of niet volledig is gedocumenteerd:
+Open eerst het tabblad **Meten** en start de meting. Zet je toestel daarvoor stil op de grond, met de cockpit in beeld. In ongeveer twee
+minuten beweegt WalkMode de camera, vraagt met tekst in beeld wat je ziet en wisselt met `Shift+C` naar de walkaround en terug. De meting legt
+vast welke kant de assen van de camera op wijzen en wat er bij de walkaround gebeurt; beide staan niet in de SDK. Het verslag staat in
+`meting.txt`, naast `walkmode.log`, en bevat ook de plek van je toestel. `Esc` stopt de meting en geeft de camera terug.
+
+Deze punten hangen ook af van gedrag dat niet of niet volledig is gedocumenteerd:
 
 1. **Startpositie.** Druk vanuit een ChasePlane-view op `Ctrl+Alt+E`. Het beeld mag niet verspringen. Doet het dat wel,
    dan staat in `walkmode.log` bij `Startpositie camera` wat de sim opgaf.

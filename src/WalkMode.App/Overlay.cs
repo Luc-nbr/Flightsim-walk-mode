@@ -10,11 +10,15 @@ namespace WalkMode.App;
 internal sealed class Overlay : Window
 {
     private static readonly Brush White = Brushes.White, Yellow = Theme.Freeze(Theme.SpotYellow);
+    // Opaque: a question must be readable in front of any cockpit.
+    private static readonly Brush PromptBack = Theme.Freeze(Color.FromRgb(0x0C, 0x11, 0x16));
     private static readonly Brush Shade = Theme.Freeze(Color.FromArgb(0xD0, 0x0C, 0x11, 0x16));
     private static readonly Pen Outline = Round(Shade, 4), PathLine = Round(White, 2), PathShade = Round(Shade, 5);
 
     private readonly Settings _settings;
     private readonly WalkSession _session;
+    private readonly SimProbe _probe;
+    private IReadOnlyList<string> _prompt = Array.Empty<string>();
     private readonly Canvas _canvas = new();
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
     private nint _handle;
@@ -25,9 +29,9 @@ internal sealed class Overlay : Window
     private Snapshot? _drawn;
     private readonly List<double> _content = new(), _drawnContent = new();
 
-    public Overlay(Settings settings, WalkSession session)
+    public Overlay(Settings settings, WalkSession session, SimProbe probe)
     {
-        (_settings, _session) = (settings, session);
+        (_settings, _session, _probe) = (settings, session, probe);
         Title = "WalkMode-overlay";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -63,7 +67,8 @@ internal sealed class Overlay : Window
             ShowMessage($"{_settings.Keys[GameAction.ToggleWalk]} stopt met lopen");
         }
         bool message = Environment.TickCount64 < _messageUntil;
-        nint sim = _settings.ShowOverlay && (s.State != WalkState.Idle || message) ? InputHook.ActiveSimWindow() : 0;
+        var prompt = _probe.Prompt;
+        nint sim = prompt.Count > 0 || (_settings.ShowOverlay && (s.State != WalkState.Idle || message)) ? InputHook.ActiveSimWindow() : 0;
         if (sim == 0 || !InputHook.GetClientRect(sim, out var area) || area.Right == 0)
         {
             if (IsVisible) Hide();
@@ -81,6 +86,16 @@ internal sealed class Overlay : Window
             _placed = place;
             _drawn = null;
         }
+        if (_drawn == null || !ReferenceEquals(prompt, _prompt))
+            _canvas.Prompt.Draw(g =>
+            {
+                if (prompt.Count == 0) return;
+                double width = Math.Min(760, ActualWidth - 40);
+                g.DrawRoundedRectangle(PromptBack, null, new(ActualWidth / 2 - width / 2, ActualHeight * 0.16 - 34, width, 112), 10, 10);
+                for (int i = 0; i < prompt.Count; i++)
+                    Label(g, prompt[i], i == 0 ? 24 : 18, ActualWidth / 2, ActualHeight * 0.16 + i * 40, i == 0 ? White : Yellow);
+            });
+        _prompt = prompt;
         if (_drawn != null && message == _messageShown && s == _drawn) return;
         if (_drawn == null || MarksMoved(s)) _canvas.Marks.Draw(g => DrawMarks(g, s));
         if (_drawn == null || message != _messageShown || s.Edit != _drawn.Edit)
@@ -196,11 +211,11 @@ internal sealed class Overlay : Window
     /// <summary>Separate layers, so that looking around only redraws the marks.</summary>
     private sealed class Canvas : FrameworkElement
     {
-        public readonly Layer Marks = new(), Help = new(), Message = new();
+        public readonly Layer Marks = new(), Help = new(), Message = new(), Prompt = new();
         private readonly Layer[] _layers;
         public Canvas()
         {
-            _layers = new[] { Marks, Help, Message };
+            _layers = new[] { Marks, Help, Message, Prompt };
             foreach (var layer in _layers) AddVisualChild(layer);
         }
         protected override int VisualChildrenCount => _layers.Length;

@@ -52,6 +52,9 @@ public sealed class InputRouter
         }
     }
 
+    /// <summary>Takes keys before all bindings; returns true for a key it used. Called on the hook thread.</summary>
+    public Func<int, bool>? Intercept;
+
     public volatile bool EditMode;
     public volatile bool Aiming;
 
@@ -90,6 +93,11 @@ public sealed class InputRouter
 
             bool repeat = !_physical.Add(vk);
             if (repeat) return _swallowed.Contains(vk);
+            if (simFocused && Intercept?.Invoke(vk) == true)
+            {
+                _swallowed.Add(vk);
+                return true;
+            }
             if (!simFocused || Find(vk) is not { } action) return false;
 
             swallow = true;

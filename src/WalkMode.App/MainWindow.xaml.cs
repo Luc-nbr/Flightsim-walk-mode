@@ -73,6 +73,7 @@ internal sealed partial class MainWindow : Window
         SourceInitialized += (_, _) => Theme.ApplyTitleBar(this);
         ShowProfile(_profile);
         ShowNotice();
+        ProbeText.Text = ProbeIntro;
     }
 
     /// <summary>Drawn parts do not follow a change of colours by themselves.</summary>
@@ -143,9 +144,10 @@ internal sealed partial class MainWindow : Window
 
     private void TabChanged(object sender, RoutedEventArgs e)
     {
-        if (KeysPage == null) return; // Still loading.
+        if (ProbePage == null) return; // Still loading.
         AircraftPage.Visibility = AircraftTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         WalkPage.Visibility = WalkTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ProbePage.Visibility = ProbeTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         KeysPage.Visibility = KeysTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -418,6 +420,54 @@ internal sealed partial class MainWindow : Window
     {
         _saveTimer.Stop();
         _saveTimer.Start();
+    }
+
+    // ---- Measurement ----
+
+    private const string ProbeIntro = "Zet je toestel stil op de grond, met de cockpit in beeld. De meting duurt ongeveer twee minuten. "
+        + "WalkMode beweegt de camera en vraagt in beeld wat je ziet; je antwoordt met de pijltjestoetsen. Daarna wisselt WalkMode "
+        + "met Shift+C naar de walkaround en weer terug. Zie je geen tekst in beeld, zet MSFS dan in een venster of randloos.";
+    private string _report = "";
+
+    public void ShowProbe(string report, bool complete)
+    {
+        _report = report;
+        ProbeStart.IsEnabled = true;
+        ProbeStart.Content = "Opnieuw meten";
+        ProbeCopy.Content = "Verslag kopiëren";
+        ProbeCopy.Visibility = Visibility.Visible;
+        ProbeTitle.Text = complete ? "De meting is klaar" : "De meting is niet afgemaakt";
+        string last = report.TrimEnd().Split('\n')[^1];
+        ProbeText.Text = complete ? "Kopieer het verslag en plak het in de chat. Er staan alleen gegevens van de sim en je antwoorden in, met de plek van je toestel."
+            : $"Reden: {last[(last.IndexOf("  ", StringComparison.Ordinal) + 2)..].Trim()}. Meet opnieuw, of kopieer het verslag als het steeds misgaat.";
+        ProbeTab.IsChecked = true;
+    }
+
+    private void ProbeStartClicked(object sender, RoutedEventArgs e)
+    {
+        if (_simState != SimState.Connected || _profile.Aircraft.Length == 0)
+        {
+            ProbeText.Text = "Start eerst MSFS en laad een vlucht. " + ProbeIntro;
+            return;
+        }
+        ProbeStart.IsEnabled = false;
+        ProbeTitle.Text = "Ga nu naar MSFS";
+        ProbeText.Text = "Klik in de sim; de meting begint dan vanzelf. Met Esc stop je.";
+        ProbeCopy.Visibility = Visibility.Collapsed;
+        _sim.StartProbe(_profile.Aircraft);
+    }
+
+    private void ProbeCopyClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(_report);
+            ProbeCopy.Content = "Gekopieerd";
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            Program.OpenFolder(); // Another program holds the clipboard; meting.txt has the same text.
+        }
     }
 
     // ---- Keys ----
